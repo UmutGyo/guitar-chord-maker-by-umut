@@ -118,7 +118,7 @@ const savePng = (canvas, name) => download(canvas.toDataURL(), safe(name) + ".pn
 $("png").onclick = () => savePng(card(d, $("name").value), $("name").value);
 // Repertuar kütüphanesi için küçük görsel (localStorage yeri az tutsun)
 function thumb(data, name) { const c = document.createElement("canvas"); c.width = 309; c.height = 360; c.getContext("2d").drawImage(card(data, name), 0, 0, 309, 360); return c.toDataURL("image/webp", .85); }
-const inRep = async () => { const s = await getDocs(collection(db, "chord_pngs")); let lib = {}; try { lib = JSON.parse(localStorage.pngChordLib || "{}"); } catch {} return new Set([...s.docs.map(x => x.data().name), ...Object.keys(lib)]); };
+const inRep = async () => { const s = await getDocs(collection(db, "chord_pngs")); let lib = {}; try { lib = JSON.parse(localStorage.by_pngChordLib || "{}"); } catch {} return new Set([...s.docs.map(x => x.data().name), ...Object.keys(lib)]); };
 async function sendMany(list) {
   const have = await inRep(), fresh = list.filter(c => !have.has(c.name)), b = writeBatch(db);
   fresh.forEach(c => b.set(doc(db, "chord_pngs", idOf(c.name)), { name: c.name, dataUrl: thumb(c.data, c.name) }));
