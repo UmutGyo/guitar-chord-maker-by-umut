@@ -149,6 +149,14 @@ $("sendMany").onclick = () => picker("Toplu Gönder", false, true);
 $("batch").onclick = () => picker("Toplu PNG", false); $("collage").onclick = () => picker("Kolaj Yap", true);
 $("send").onclick = () => { const n = $("name").value.trim(); if (!n) return toast("Önce akora ad ver");
   setDoc(doc(db, "chord_pngs", idOf(n)), { name: n, dataUrl: thumb(d, n) }).then(() => toast("Repertuar kütüphanesine eklendi")).catch(fail); };
+function toPractice(list) {
+  if (!list.length) return toast("Kayıtlı akor yok");
+  const b = writeBatch(db);
+  list.forEach(c => b.set(doc(db, "alistirma_akorlar", idOf(c.name)), { name: c.name, data: c.data }));
+  b.commit().then(() => toast(`${list.length} akor alıştırmaya gönderildi`)).catch(fail);
+}
+$("toAl").onclick = () => { const n = $("name").value.trim(); n ? toPractice([{ name: n, data: copy(d) }]) : toast("Önce akora ad ver"); };
+$("toAlAll").onclick = () => toPractice(chords);
 let ac;
 $("play").onclick = () => {
   ac ||= new AudioContext(); ac.resume(); let i = 0;
