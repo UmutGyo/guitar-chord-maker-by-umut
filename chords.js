@@ -119,23 +119,17 @@ $("png").onclick = () => savePng(card(d, $("name").value), $("name").value);
 // Repertuar kütüphanesi için küçük görsel (localStorage yeri az tutsun)
 function thumb(data, name) { const c = document.createElement("canvas"); c.width = 309; c.height = 360; c.getContext("2d").drawImage(card(data, name), 0, 0, 309, 360); return c.toDataURL("image/webp", .85); }
 const inRep = async () => { const s = await getDocs(collection(db, "chord_pngs")); let lib = {}; try { lib = JSON.parse(localStorage.by_pngChordLib || "{}"); } catch {} return new Set([...s.docs.map(x => x.data().name), ...Object.keys(lib)]); };
-async function sendMany(list) {
-  const have = await inRep(), fresh = list.filter(c => !have.has(c.name)), b = writeBatch(db);
-  fresh.forEach(c => b.set(doc(db, "chord_pngs", idOf(c.name)), { name: c.name, dataUrl: thumb(c.data, c.name) }));
-  try { await b.commit(); $("dlg").close(); toast(`${fresh.length} akor eklendi, ${list.length - fresh.length} akor zaten vardı`); } catch (e) { fail(e); }
-}
 function picker(title, collage, send) {
   if (!chords.length) return toast("Kayıtlı akor yok");
   window.openDlg(`<div class="dh"><span>${title}</span><button onclick="this.closest('dialog').close()">✕</button></div><div class="pick">
     ${collage ? '<input id="pTitle" placeholder="Kolaj başlığı (isteğe bağlı)"><label class="chk">Sütun <input id="pCols" type="number" min="1" max="10" value="4" style="width:70px"></label>' : ""}
-    <div class="bar"><button id="pAll">Tümünü Seç</button><button id="pNone">Temizle</button></div><div class="items"></div><button id="pGo" class="on">${send ? "Repertuara Gönder" : "PNG Kaydet"}</button></div>`);
+    <div class="bar"><button id="pAll">Tümünü Seç</button><button id="pNone">Temizle</button></div><div class="items"></div><button id="pGo" class="on">PNG Kaydet</button></div>`);
   const box = document.querySelector("#dlg .items");
   box.append(...chords.map((c, i) => { const l = document.createElement("label"); l.className = "chk"; l.innerHTML = `<input type="checkbox" value="${i}">`; l.append(c.name); return l; }));
   const all = v => box.querySelectorAll("input").forEach(x => x.checked = v);
   $("pAll").onclick = () => all(true); $("pNone").onclick = () => all(false);
   $("pGo").onclick = async () => {
     const sel = [...box.querySelectorAll(":checked")].map(x => chords[x.value]); if (!sel.length) return toast("En az bir akor seç");
-    if (send) return sendMany(sel);
     if (!collage) { for (const c of sel) { savePng(card(c.data, c.name), c.name); await new Promise(r => setTimeout(r, 350)); } return; }
     const t = $("pTitle").value.trim(), cols = Math.min(sel.length, Math.max(1, +$("pCols").value || 4)), rows = Math.ceil(sel.length / cols), th = t ? 176 : 0;
     const o = document.createElement("canvas"); o.width = 112 + cols * 904 - 40; o.height = 112 + th + rows * 1040 - 40;
@@ -145,18 +139,39 @@ function picker(title, collage, send) {
     savePng(o, t || "akor_kolaji");
   };
 }
-$("sendMany").onclick = () => picker("Toplu Gönder", false, true);
 $("batch").onclick = () => picker("Toplu PNG", false); $("collage").onclick = () => picker("Kolaj Yap", true);
-$("send").onclick = () => { const n = $("name").value.trim(); if (!n) return toast("Önce akora ad ver");
-  setDoc(doc(db, "chord_pngs", idOf(n)), { name: n, dataUrl: thumb(d, n) }).then(() => toast("Repertuar kütüphanesine eklendi")).catch(fail); };
-function toPractice(list) {
-  if (!list.length) return toast("Kayıtlı akor yok");
-  const b = writeBatch(db);
-  list.forEach(c => b.set(doc(db, "alistirma_akorlar", idOf(c.name)), { name: c.name, data: c.data }));
-  b.commit().then(() => toast(`${list.length} akor alıştırmaya gönderildi`)).catch(fail);
+/* ---- gönder: yeni bir hedef eklemek için TARGETS listesine bir satır yazmak yeterli ---- */
+const TARGETS = [
+  { id: "rep", label: "Repertuar", col: "chord_pngs", make: c => ({ name: c.name, dataUrl: thumb(c.data, c.name) }), skip: inRep },
+  { id: "al", label: "Alıştırma", col: "alistirma_akorlar", make: c => ({ name: c.name, data: c.data }) },
+];
+async function deliver(t, list, bulk) {
+  const have = bulk && t.skip ? await t.skip() : new Set(), fresh = list.filter(c => !have.has(c.name)), b = writeBatch(db);
+  fresh.forEach(c => b.set(doc(db, t.col, idOf(c.name)), t.make(c)));
+  await b.commit();
+  return `${t.label}: ${fresh.length} akor` + (fresh.length < list.length ? ` (${list.length - fresh.length} zaten vardı)` : "");
 }
-$("toAl").onclick = () => { const n = $("name").value.trim(); n ? toPractice([{ name: n, data: copy(d) }]) : toast("Önce akora ad ver"); };
-$("toAlAll").onclick = () => toPractice(chords);
+$("send").onclick = () => {
+  window.openDlg(`<div class="dh"><span>📤 Gönder</span><button onclick="this.closest('dialog').close()">✕</button></div><div class="pick">
+    <p><b>Nereye?</b></p><div class="bar">${TARGETS.map(t => `<label class="chk"><input type="checkbox" name="to" value="${t.id}"> ${t.label}</label>`).join("")}</div>
+    <p><b>Ne gönderilsin?</b></p><div class="bar">${[["one", "Açık akor"], ["sel", "Seçilenler"], ["all", "Tümü"]].map(([v, l], i) => `<label class="chk"><input type="radio" name="what" value="${v}" ${i ? "" : "checked"}> ${l}</label>`).join("")}</div>
+    <div id="sList" hidden><div class="bar"><button id="sAll">Tümünü Seç</button><button id="sNone">Temizle</button></div><div style="max-height:35vh;overflow:auto"></div></div>
+    <button id="sGo" class="on">Gönder</button></div>`);
+  const box = $("sList"), items = box.lastElementChild, q = s => [...document.querySelectorAll("#dlg " + s)];
+  chords.forEach((c, i) => { const l = document.createElement("label"), x = document.createElement("input"); l.className = "chk"; x.type = "checkbox"; x.value = i; l.append(x, " " + c.name); items.append(l); });
+  q("[name=what]").forEach(r => r.onchange = () => box.hidden = r.value !== "sel");
+  $("sAll").onclick = () => [...items.querySelectorAll("input")].forEach(x => x.checked = true);
+  $("sNone").onclick = () => [...items.querySelectorAll("input")].forEach(x => x.checked = false);
+  $("sGo").onclick = async () => {
+    const to = TARGETS.filter(t => q("[name=to]:checked").some(x => x.value === t.id)), what = q("[name=what]:checked")[0].value;
+    if (!to.length) return toast("Gönderilecek yeri seç");
+    const n = $("name").value.trim();
+    if (what === "one" && !n) return toast("Önce akora ad ver");
+    const list = what === "one" ? [{ name: n, data: copy(d) }] : what === "all" ? chords : [...items.querySelectorAll("input:checked")].map(x => chords[x.value]);
+    if (!list.length) return toast("Gönderilecek akor yok");
+    try { const out = []; for (const t of to) out.push(await deliver(t, list, what !== "one")); $("dlg").close(); toast(out.join(" · ")); } catch (e) { fail(e); }
+  };
+};
 let ac;
 $("play").onclick = () => {
   ac ||= new AudioContext(); ac.resume(); let i = 0;
